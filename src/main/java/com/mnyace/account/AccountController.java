@@ -16,10 +16,11 @@ public class AccountController extends BaseController {
 
     @GetMapping
     public ResponseEntity<ApiResponse<AccountSummaryResponse>> getAccounts(
-            @RequestParam(required = false) String type) {
+            @RequestParam(required = false) String type,
+            @RequestParam(defaultValue = "false") boolean deleted) {
         String userId = getCurrentUserId();
         return ResponseEntity.ok(
-                ApiResponse.success(accountService.getAccountsSummary(userId, type)));
+                ApiResponse.success(accountService.getAccountsSummary(userId, type, deleted)));
     }
 
     @GetMapping("/{id}")
@@ -49,6 +50,12 @@ public class AccountController extends BaseController {
 
         return ResponseEntity.ok(ApiResponse.success(
                 result.response(), "Account updated successfully", null, result.info()));
+    }
+
+    @PostMapping("/{id}/restore")
+    public ResponseEntity<ApiResponse<AccountResponse>> restoreAccount(@PathVariable String id) {
+        String userId = getCurrentUserId();
+        return ResponseEntity.ok(ApiResponse.success(accountService.restoreAccount(userId, id), "Account restored"));
     }
 
     @DeleteMapping("/{id}")

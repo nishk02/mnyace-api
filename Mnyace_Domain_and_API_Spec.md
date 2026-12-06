@@ -1397,6 +1397,10 @@ Useful for filtering account dropdowns in various UI contexts (e.g. show only BA
 
 `goalLinked` is resolved per request, not stored — for the list endpoint, every active goal for the user is fetched once and checked by account ID in memory, rather than one existence query per account, to avoid an N+1 as the account list grows.
 
+**Deleted accounts.** `GET /accounts?deleted=true` returns the user's deleted accounts in the same shape (it combines with `?type=`); its `totalBalance` is not meaningful. The normal list never includes them.
+
+#### POST /accounts/{id}/restore — no body. Re-activates a deleted account exactly as it was: balance, bank, colour, digits and history. It re-checks the digits and the name against the user's active accounts, because both are free while an account is deleted: `409 DIGITS_IN_USE` or `409 NAME_IN_USE`, naming the clash and never the digits, and the account stays deleted. A listed bank's name may repeat, so it never conflicts. `404` if the account is active, doesn't exist or isn't the caller's. A bank account deleted before this feature has no digits and still restores. **Response 200:** the full account object.
+
 #### GET /accounts/{id} — same shape as a single entry above, including `goalLinked`.
 
 #### PUT /accounts/{id} — name, colorKey, bankCode, customBank, accountSuffix, cardSuffixes, currentBalance (triggers BR-02's auto `SETTLEMENT/Adjustment`).
@@ -1419,7 +1423,7 @@ On the seeded Cash account only `currentBalance` can be edited: setting it recor
 ```
 `goalAllocations` is optional and only meaningful when the new `currentBalance` would drop below the account's total earmarked goal progress — omitted otherwise. If it's needed and omitted, `400` with the same structured `details` payload shown in §6's response envelope. Amounts must sum to *exactly* the shortfall (not just cover it), each must be strictly positive, and a `goalId` can't repeat within the list — all three are rejected with `400`. Supplying it when it isn't actually needed doesn't error; the update still succeeds, with an `info` message in the response (not `warning` — see §6) explaining that the selection wasn't used. See BR-20 for the full guard.
 
-#### DELETE /accounts/{id} — soft delete: the account leaves every list, and its transactions stay as history (their account summaries no longer show digits, which are cleared for reuse). `400` while the account is linked to an active, non-completed goal, and the Cash account can't be deleted (`400`). A deleted account is `404` for `PUT /accounts/{id}`, as the account of a new transaction, and as a goal's account; editing or deleting its existing transactions still works. Messages that name an account add its digits (`State Bank of India (3388)`), since accounts at one bank share a name.
+#### DELETE /accounts/{id} — soft delete: the account leaves the normal list, and its transactions stay as history, still labelled with its bank and digits. It keeps its balance, bank, digits and name so it can be restored (below); while it is deleted its digits and name are free for another account. `400` while the account is linked to an active, non-completed goal, and the Cash account can't be deleted (`400`). A deleted account is `404` for `PUT /accounts/{id}`, as the account of a new transaction, and as a goal's account; editing or deleting its existing transactions still works. Messages that name an account add its digits (`State Bank of India (3388)`), since accounts at one bank share a name.
 
 ---
 
@@ -2451,7 +2455,7 @@ A user who has forgotten their password gets a 6-digit one-time code by email, t
 
 **Shape.** `accountSuffix` is 3 or 4 digits; each `cardSuffixes` entry is exactly 4 digits, with no repeats and at most 5 per account. Only a `BANK` account may have either: `WALLET` and `CASH` return `400`. On the Cash account, a `null` or empty value counts as unchanged, since the edit form resends every field.
 
-**Unique per user among active accounts**, because a match must be unambiguous. A card ending may not appear on two accounts, and an account suffix may not equal, or be the tail of, another account's suffix (`388` and `3388` could not be told apart in an SMS). Each breach returns `400 VALIDATION_ERROR` naming the field and never echoing the digits. Deleting an account clears its digits, so they are free to reuse. The database backs this with a unique index on `(user_id, account_suffix)`, a `CHECK` on length and digits, and a `CHECK` that only `BANK` rows carry any.
+**Unique per user among active accounts**, because a match must be unambiguous. A card ending may not appear on two accounts, and an account suffix may not equal, or be the tail of, another account's suffix (`388` and `3388` could not be told apart in an SMS). Each breach returns `400 VALIDATION_ERROR` naming the field and never echoing the digits. A deleted account keeps its digits so it can be restored, but they are free to reuse while it is deleted: restoring re-checks them (`409 DIGITS_IN_USE`, see `POST /accounts/{id}/restore`). The database backs this with a unique index on `(user_id, account_suffix)` over active accounts only, a `CHECK` on length and digits, and a `CHECK` that only `BANK` rows carry any.
 
 **Required on a new `BANK` account.** `POST /accounts` with type `BANK` and a missing, `null` or blank `accountSuffix` returns `400 VALIDATION_ERROR` (`accountSuffix is required for a BANK account`), because without the digits an SMS cannot be matched to the account. `WALLET` is unaffected, and `cardSuffixes` stays optional. A client built before this rule creates `BANK` accounts without digits and gets this `400`.
 
