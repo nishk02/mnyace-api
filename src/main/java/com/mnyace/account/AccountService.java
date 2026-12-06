@@ -31,10 +31,13 @@ public class AccountService {
         return mapAccounts(accountRepository.findByUserIdAndActiveTrue(userId), userId);
     }
 
-    public AccountSummaryResponse getAccountsSummary(String userId, String type) {
-        List<AccountResponse> accounts = type != null
-                ? mapAccounts(accountRepository.findByUserIdAndTypeAndActiveTrue(userId, type), userId)
-                : getAccounts(userId);
+    public AccountSummaryResponse getAccountsSummary(String userId, String type, boolean deleted) {
+        List<Account> found = deleted
+                ? (type != null ? accountRepository.findByUserIdAndTypeAndActiveFalse(userId, type)
+                        : accountRepository.findByUserIdAndActiveFalse(userId))
+                : (type != null ? accountRepository.findByUserIdAndTypeAndActiveTrue(userId, type)
+                        : accountRepository.findByUserIdAndActiveTrue(userId));
+        List<AccountResponse> accounts = mapAccounts(found, userId);
         BigDecimal totalBalance = accounts.stream()
                 .map(AccountResponse::currentBalance)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -52,7 +55,7 @@ public class AccountService {
             throw ApiException.badRequest("VALIDATION_ERROR", "Account name is required", null);
         }
         // a listed bank's name is shared by design, so a second account at the same bank is allowed
-        if (!bank.listed() && accountRepository.existsByUserIdAndNameIgnoreCase(userId, name)) {
+        if (!bank.listed() && accountRepository.existsByUserIdAndNameIgnoreCaseAndActiveTrue(userId, name)) {
             throw ApiException.conflict("An account name '" + name + "' already exists");
         }
 
@@ -131,7 +134,7 @@ public class AccountService {
         String keptName = newName != null ? newName : account.getName();
         if (!bank.listed()
                 && (leavesListedBank || !keptName.equalsIgnoreCase(account.getName()))
-                && accountRepository.existsByUserIdAndNameIgnoreCaseAndIdNot(userId, keptName, account.getId())
+                && accountRepository.existsByUserIdAndNameIgnoreCaseAndActiveTrueAndIdNot(userId, keptName, account.getId())
         ) {
             throw ApiException.conflict("An account named '" + keptName + "' already exists");
         }
@@ -251,9 +254,7 @@ public class AccountService {
                     "This account is linked to an active savings goal. Move or delete the goal before deleting the account.");
         }
 
-        // frees the digits for another account; matching only ever looks at active ones
-        account.setAccountSuffix(null);
-        account.setCardSuffixes(List.of());
+        // the digits and name stay on the row so the account can be restored; uniqueness only looks at active ones
         account.setActive(false);
         accountRepository.save(account);
     }
@@ -284,6 +285,31 @@ public class AccountService {
                 .min(java.util.Comparator.comparingLong(
                         key -> others.stream().filter(a -> key.equals(a.getColorKey())).count()))
                 .orElseThrow();
+    }
+
+    /** Brings a deleted account back as it was, once its digits and name are free among the active accounts. */
+    @Transactional
+    public AccountResponse restoreAccount(String userId, String accountId) {
+        Account account = accountRepository.findByIdAndUserId(accountId, userId)
+                .filter(a -> !a.isActive())
+                .orElseThrow(() -> ApiException.notFound("Deleted account not found"));
+
+        try {
+            AccountSuffixes.validate(account.getType(), account.getAccountSuffix(), account.getCardSuffixes(),
+                    otherActiveAccounts(userId, account.getId()));
+        } catch (ApiException clash) {
+            throw ApiException.conflict("DIGITS_IN_USE", clash.getMessage() + "; change or delete that account first", null);
+        }
+        boolean listed = account.getBankCode() != null && !account.isCustomBank();
+        if (!listed && accountRepository.existsByUserIdAndNameIgnoreCaseAndActiveTrueAndIdNot(
+                userId, account.getName(), account.getId())) {
+            throw ApiException.conflict("NAME_IN_USE",
+                    "Another account is already named '" + account.getName() + "'; rename or delete it first", null);
+        }
+
+        account.setActive(true);
+        accountRepository.save(account);
+        return AccountResponse.from(account, false);
     }
 
     /** Omitted leaves the stored value, an explicit null clears it, text replaces it. */
