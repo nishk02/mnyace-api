@@ -19,8 +19,11 @@ class AccountBankResolver {
 
     private final BankRepository banks;
 
-    /** The bank an account ends up with; {@code name} is null unless the catalog or a custom bank dictates it. */
-    record Resolved(String bankCode, boolean customBank, String name) {
+    /**
+     * The bank an account ends up with; {@code name} is null unless the catalog or a custom bank dictates it, and
+     * {@code bank} is the catalog row of a listed bank.
+     */
+    record Resolved(String bankCode, boolean customBank, String name, Bank bank) {
         boolean listed() {
             return bankCode != null && !customBank;
         }
@@ -35,17 +38,18 @@ class AccountBankResolver {
         boolean storedCustom = stored != null && stored.isCustomBank();
 
         if (!"BANK".equals(type)) {
-            if (bankCode != null || Boolean.TRUE.equals(customBank) || storedCode != null) {
+            if (bankCode != null || Boolean.TRUE.equals(customBank)) {
                 throw invalid("Only a BANK account can have bankCode or customBank");
             }
-            return new Resolved(null, false, null);
+            // an account that stops being a BANK account leaves its bank behind
+            return new Resolved(null, false, null, null);
         }
 
         if (bankCode == null) {
             if (customBank != null && customBank != storedCustom) {
                 throw invalid("bankCode is required with customBank");
             }
-            return new Resolved(storedCode, storedCustom, null);
+            return new Resolved(storedCode, storedCustom, null, stored != null ? stored.getBank() : null);
         }
 
         if (!CODE.matcher(bankCode).matches()) {
@@ -62,7 +66,7 @@ class AccountBankResolver {
             if (!(sameBank && storedCustom) && banks.existsById(bankCode)) {
                 throw invalid("That bankCode is reserved by the bank list; pick the bank from the list instead");
             }
-            return new Resolved(bankCode, true, customName);
+            return new Resolved(bankCode, true, customName, null);
         }
 
         Bank bank = banks.findById(bankCode).orElseThrow(() -> invalid("bankCode is not in the bank list"));
@@ -70,7 +74,7 @@ class AccountBankResolver {
         if (!bank.isActive() && !(sameBank && !storedCustom)) {
             throw invalid("bankCode is not in the bank list");
         }
-        return new Resolved(bankCode, false, bank.getName());
+        return new Resolved(bankCode, false, bank.getName(), bank);
     }
 
     private static ApiException invalid(String message) {

@@ -302,7 +302,7 @@ public class GoalAllocationService {
                     buildDetailsForResultingBalance(account, resultingBalance, result.shortfall()));
         }
 
-        return "Deleting this left ₹" + formatAmount(result.shortfall()) + " of '" + account.getName() +
+        return "Deleting this left ₹" + formatAmount(result.shortfall()) + " of '" + account.label() +
                 "'s earmarked goal progress uncovered (resulting balance: ₹" + formatAmount(resultingBalance) + ").";
     }
 

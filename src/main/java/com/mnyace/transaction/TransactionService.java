@@ -151,6 +151,7 @@ public class TransactionService {
         }
 
         Account account = accountRepository.findByIdAndUserId(request.accountId(), userId)
+                .filter(Account::isActive)
                 .orElseThrow(() -> ApiException.notFound("Account not found"));
 
         Category category = categoryRepository.findById(request.categoryId())
@@ -586,7 +587,7 @@ public class TransactionService {
                     BigDecimal uncredited = transaction.getAmount().subtract(creditToGoal);
                     creditInfo = "'" + goal.getName() + "' only needed ₹" + formatAmount(creditToGoal) +
                             " more to reach its target — the remaining ₹" + formatAmount(uncredited) +
-                            " was added to " + goal.getAccount().getName() + "'s balance instead.";
+                            " was added to " + goal.getAccount().label() + "'s balance instead.";
                 }
             }
         }

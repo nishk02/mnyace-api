@@ -1417,7 +1417,7 @@ On the seeded Cash account only `currentBalance` can be edited: setting it recor
 ```
 `goalAllocations` is optional and only meaningful when the new `currentBalance` would drop below the account's total earmarked goal progress — omitted otherwise. If it's needed and omitted, `400` with the same structured `details` payload shown in §6's response envelope. Amounts must sum to *exactly* the shortfall (not just cover it), each must be strictly positive, and a `goalId` can't repeat within the list — all three are rejected with `400`. Supplying it when it isn't actually needed doesn't error; the update still succeeds, with an `info` message in the response (not `warning` — see §6) explaining that the selection wasn't used. See BR-20 for the full guard.
 
-#### DELETE /accounts/{id} — soft delete. Reject if account has transactions. The Cash account can't be deleted (`400`).
+#### DELETE /accounts/{id} — soft delete: the account leaves every list, and its transactions stay as history (their account summaries no longer show digits, which are cleared for reuse). `400` while the account is linked to an active, non-completed goal, and the Cash account can't be deleted (`400`). A deleted account is `404` for `PUT /accounts/{id}`, as the account of a new transaction, and as a goal's account; editing or deleting its existing transactions still works. Messages that name an account add its digits (`State Bank of India (3388)`), since accounts at one bank share a name.
 
 ---
 
@@ -2488,7 +2488,7 @@ So `Swiggy `, `SWIGGY 1234` and `swiggy*` all become `SWIGGY`, and `AMZN*Mktp 12
 
 `customBank` is stored and returned so a code that joins the catalog later is never mistaken for a listed bank: an existing custom account keeps its own name, and resending its own code on an edit is accepted. A `BANK` account may still have no `bankCode` (every account created before the catalog); it is never required, and such an account is edited as before.
 
-**Only `BANK`.** `WALLET` and `CASH` return `400` for a `bankCode`, or for `customBank: true`; a `null` or `false` counts as unchanged, since the edit form resends every field. Changing a `BANK` account with a bank to `WALLET` is `400` until it is cleared, like the digits in BR-33.
+**Only `BANK`.** `WALLET` and `CASH` return `400` for a `bankCode`, or for `customBank: true`; a `null` or `false` counts as unchanged, since the edit form resends every field. Changing a `BANK` account to `WALLET` drops its bank by itself (sending `bankCode` or `customBank: true` with the new type is still `400`); the digits still have to be cleared in the same request (BR-33). An account that leaves a listed bank keeps its name unless one is sent, and gets `409` if another account holds that name.
 
 **Editing.** On `PUT`, omitting `bankCode` leaves the bank and the name alone. A different `bankCode` switches the bank: another listed bank renames the account to its catalog name; moving between a listed and an "other" bank follows the two cases above (`customBank: true` and a `name` to go to "other", a listed `bankCode` alone to go back). Sending `customBank` without a `bankCode` that agrees with the stored value is `400`. Everything is checked before any field is changed, so a refused edit changes nothing.
 

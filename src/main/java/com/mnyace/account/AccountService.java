@@ -69,6 +69,8 @@ public class AccountService {
         account.setType(request.type());
         account.setBankCode(bank.bankCode());
         account.setCustomBank(bank.customBank());
+        // the association is read-only; set it so this response already carries the bank's colours
+        account.setBank(bank.bank());
         account.setAccountSuffix(request.accountSuffix());
         account.setCardSuffixes(List.copyOf(cardSuffixes));
         account.setCurrentBalance(request.currentBalance() != null ? request.currentBalance() : BigDecimal.ZERO);
@@ -105,7 +107,9 @@ public class AccountService {
 
     @Transactional
     public AccountResult updateAccount(String userId, String accountId, UpdateAccountRequest request) {
+        // a deleted account is gone as far as edits go; letting one take digits again would collide with a live one
         Account account = accountRepository.findByIdAndUserId(accountId, userId)
+                .filter(Account::isActive)
                 .orElseThrow(() -> ApiException.notFound("Account not found"));
 
         if (Account.CASH_TYPE.equals(account.getType()) && changesAnythingButBalance(account, request)) {
@@ -118,12 +122,14 @@ public class AccountService {
         // a listed bank keeps the catalog's name; any other account may rename itself
         String newName = bank.listed() ? bank.name() : (bank.name() != null ? bank.name() : request.name());
 
-        if (newName != null
-                && !bank.listed()
-                && !newName.equalsIgnoreCase(account.getName())
-                && accountRepository.existsByUserIdAndNameIgnoreCase(userId, newName)
+        // A listed bank's name may repeat, so an account leaving one has to prove its name is free even if unchanged.
+        boolean leavesListedBank = account.getBankCode() != null && !account.isCustomBank() && !bank.listed();
+        String keptName = newName != null ? newName : account.getName();
+        if (!bank.listed()
+                && (leavesListedBank || !keptName.equalsIgnoreCase(account.getName()))
+                && accountRepository.existsByUserIdAndNameIgnoreCaseAndIdNot(userId, keptName, account.getId())
         ) {
-            throw ApiException.conflict("An account named '" + newName + "' already exists");
+            throw ApiException.conflict("An account named '" + keptName + "' already exists");
         }
 
         String newColorKey = colorKeyFor(bank, request.colorKey(), account.getColorKey(),
@@ -146,6 +152,8 @@ public class AccountService {
         }
         account.setBankCode(bank.bankCode());
         account.setCustomBank(bank.customBank());
+        // the association is read-only; set it so this response already carries the bank's colours
+        account.setBank(bank.bank());
 
         if (request.type() != null) {
             if (!request.type().equals(account.getType())
@@ -230,7 +238,8 @@ public class AccountService {
             }
         }
 
-        return new AccountResult(AccountResponse.from(savedAccount, false), info);
+        boolean goalLinked = goalRepository.existsByAccountIdAndActiveTrueAndStatusNot(accountId, "COMPLETED");
+        return new AccountResult(AccountResponse.from(savedAccount, goalLinked), info);
     }
 
     @Transactional
@@ -240,6 +249,10 @@ public class AccountService {
 
         if (Account.CASH_TYPE.equals(account.getType())) {
             throw ApiException.badRequest("The Cash account can't be deleted.");
+        }
+        if (goalRepository.existsByAccountIdAndActiveTrueAndStatusNot(accountId, "COMPLETED")) {
+            throw ApiException.badRequest(
+                    "This account is linked to an active savings goal. Move or delete the goal before deleting the account.");
         }
 
         // frees the digits for another account; matching only ever looks at active ones

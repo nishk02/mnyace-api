@@ -22,4 +22,6 @@ public interface AccountRepository extends JpaRepository<Account, String> {
     boolean existsByUserIdAndNameIgnoreCase(String userId, String name);
 
     List<Account> findByUserIdAndTypeAndActiveTrue(String userId, String type);
+
+    boolean existsByUserIdAndNameIgnoreCaseAndIdNot(String userId, String name, String id);
 }
