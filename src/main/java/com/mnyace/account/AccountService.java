@@ -116,7 +116,11 @@ public class AccountService {
             throw ApiException.badRequest("The Cash account can only have its balance edited.");
         }
 
-        String newType = request.type() != null ? request.type() : account.getType();
+        // an account's type is fixed at creation; resending the stored type, as the edit form does, is fine
+        if (request.type() != null && !request.type().equals(account.getType())) {
+            throw ApiException.badRequest("An account's type can't be changed; add a new account instead.");
+        }
+        String newType = account.getType();
         AccountBankResolver.Resolved bank = bankResolver.resolve(
                 newType, request.bankCode(), request.customBank(), request.name(), account);
         // a listed bank keeps the catalog's name; any other account may rename itself
@@ -154,14 +158,6 @@ public class AccountService {
         account.setCustomBank(bank.customBank());
         // the association is read-only; set it so this response already carries the bank's colours
         account.setBank(bank.bank());
-
-        if (request.type() != null) {
-            if (!request.type().equals(account.getType())
-                    && (Account.CASH_TYPE.equals(request.type()) || Account.CASH_TYPE.equals(account.getType()))) {
-                throw ApiException.badRequest("The Cash account's type can't be changed, and no other account can become Cash.");
-            }
-            account.setType(request.type());
-        }
 
         account.setColorKey(newColorKey);
 

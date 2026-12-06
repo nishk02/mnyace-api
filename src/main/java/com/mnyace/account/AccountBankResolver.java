@@ -41,7 +41,6 @@ class AccountBankResolver {
             if (bankCode != null || Boolean.TRUE.equals(customBank)) {
                 throw invalid("Only a BANK account can have bankCode or customBank");
             }
-            // an account that stops being a BANK account leaves its bank behind
             return new Resolved(null, false, null, null);
         }
 

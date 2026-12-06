@@ -1399,11 +1399,13 @@ Useful for filtering account dropdowns in various UI contexts (e.g. show only BA
 
 #### GET /accounts/{id} — same shape as a single entry above, including `goalLinked`.
 
-#### PUT /accounts/{id} — name, type, colorKey, bankCode, customBank, accountSuffix, cardSuffixes, currentBalance (triggers BR-02's auto `SETTLEMENT/Adjustment`).
+#### PUT /accounts/{id} — name, colorKey, bankCode, customBank, accountSuffix, cardSuffixes, currentBalance (triggers BR-02's auto `SETTLEMENT/Adjustment`).
 
 `accountSuffix` and `cardSuffixes` follow BR-33: omitted leaves a field unchanged, an explicit `null` on a `BANK` account is `400` (the digits can be replaced but not removed), and `cardSuffixes` replaces the whole list (`[]` clears it). `bankCode` and `customBank` follow BR-35: omitted leaves the bank unchanged, and switching to another listed bank renames the account. `createdAt` is never accepted. They are checked before anything is changed and never affect the balance or the goal-allocation flow below.
 
-On the seeded Cash account only `currentBalance` can be edited: setting it records what cash the user holds today. A request that changes its `name`, `type`, `colorKey` or bank returns `400` (`The Cash account can only have its balance edited.`); resending the stored values unchanged is fine. No other account can become `CASH` (`400`).
+On the seeded Cash account only `currentBalance` can be edited: setting it records what cash the user holds today. A request that changes its `name`, `colorKey` or bank returns `400` (`The Cash account can only have its balance edited.`); resending the stored values unchanged is fine.
+
+**`type` is fixed at creation** for every account: a `PUT` whose `type` differs from the stored one is `400` (`An account's type can't be changed; add a new account instead.`), and no account can become `CASH`. Resending the stored `type` is fine.
 
 **Downward correction on a goal-linked account (v1.5.0 — see BR-20):**
 ```json
@@ -2447,7 +2449,7 @@ A user who has forgotten their password gets a 6-digit one-time code by email, t
 
 **Why:** the Android app turns a bank SMS into a transaction, and the SMS names the account by its last 3 or 4 digits (`A/c XX3388`) and a card spend by its last 4 (`Card x8155`). The app matches those digits against the user's accounts, so the account stores them. Only these endings are ever stored, never a full account or card number.
 
-**Shape.** `accountSuffix` is 3 or 4 digits; each `cardSuffixes` entry is exactly 4 digits, with no repeats and at most 5 per account. Only a `BANK` account may have either: `WALLET` and `CASH` return `400`. On the Cash account, a `null` or empty value counts as unchanged, since the edit form resends every field. Changing a `BANK` account's type needs its digits cleared in the same request, which for `accountSuffix` means sending `null` together with the new type.
+**Shape.** `accountSuffix` is 3 or 4 digits; each `cardSuffixes` entry is exactly 4 digits, with no repeats and at most 5 per account. Only a `BANK` account may have either: `WALLET` and `CASH` return `400`. On the Cash account, a `null` or empty value counts as unchanged, since the edit form resends every field.
 
 **Unique per user among active accounts**, because a match must be unambiguous. A card ending may not appear on two accounts, and an account suffix may not equal, or be the tail of, another account's suffix (`388` and `3388` could not be told apart in an SMS). Each breach returns `400 VALIDATION_ERROR` naming the field and never echoing the digits. Deleting an account clears its digits, so they are free to reuse. The database backs this with a unique index on `(user_id, account_suffix)`, a `CHECK` on length and digits, and a `CHECK` that only `BANK` rows carry any.
 
@@ -2488,7 +2490,7 @@ So `Swiggy `, `SWIGGY 1234` and `swiggy*` all become `SWIGGY`, and `AMZN*Mktp 12
 
 `customBank` is stored and returned so a code that joins the catalog later is never mistaken for a listed bank: an existing custom account keeps its own name, and resending its own code on an edit is accepted. A `BANK` account may still have no `bankCode` (every account created before the catalog); it is never required, and such an account is edited as before.
 
-**Only `BANK`.** `WALLET` and `CASH` return `400` for a `bankCode`, or for `customBank: true`; a `null` or `false` counts as unchanged, since the edit form resends every field. Changing a `BANK` account to `WALLET` drops its bank by itself (sending `bankCode` or `customBank: true` with the new type is still `400`); the digits still have to be cleared in the same request (BR-33). An account that leaves a listed bank keeps its name unless one is sent, and gets `409` if another account holds that name.
+**Only `BANK`.** `WALLET` and `CASH` return `400` for a `bankCode`, or for `customBank: true`; a `null` or `false` counts as unchanged, since the edit form resends every field. An account that moves from a listed bank to an "other" bank gets `409` if another account holds the name it is given.
 
 **Editing.** On `PUT`, omitting `bankCode` leaves the bank and the name alone. A different `bankCode` switches the bank: another listed bank renames the account to its catalog name; moving between a listed and an "other" bank follows the two cases above (`customBank: true` and a `name` to go to "other", a listed `bankCode` alone to go back). Sending `customBank` without a `bankCode` that agrees with the stored value is `400`. Everything is checked before any field is changed, so a refused edit changes nothing.
 

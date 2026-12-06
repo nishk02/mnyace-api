@@ -187,22 +187,23 @@ class AccountBankTest extends AuthIntegrationTestBase {
     }
 
     @Test
-    void aBankAccountCanBecomeAWallet_whichDropsItsBank() {
-        String id = idOf(create("{\"bankCode\":\"SBI\",\"name\":\"ignored\"}"));
-        // the digits still have to be cleared by the same request
-        assertThat(put("/api/accounts/" + id, "{\"type\":\"WALLET\"}", "Authorization", auth).statusCode())
-                .isEqualTo(400);
+    void anAccountsType_isFixedAtCreation() {
+        String bank = idOf(create("{\"bankCode\":\"SBI\"}"));
+        String wallet = idOf(post("/api/accounts", "{\"name\":\"w-" + freshDigits() + "\",\"type\":\"WALLET\",\"currentBalance\":0}",
+                "Authorization", auth));
 
-        HttpResponse<String> response = put("/api/accounts/" + id,
-                "{\"type\":\"WALLET\",\"name\":\"" + coop + "\",\"accountSuffix\":null}", "Authorization", auth);
+        for (String body : List.of("{\"type\":\"WALLET\"}", "{\"type\":\"WALLET\",\"accountSuffix\":null,\"cardSuffixes\":[]}",
+                "{\"type\":\"CASH\"}")) {
+            assertThat(put("/api/accounts/" + bank, body, "Authorization", auth).statusCode()).as(body).isEqualTo(400);
+        }
+        assertThat(put("/api/accounts/" + wallet, "{\"type\":\"BANK\"}", "Authorization", auth).statusCode()).isEqualTo(400);
+        assertThat(account(bank).path("type").asText()).isEqualTo("BANK");
+        assertThat(account(bank).path("bankCode").asText()).isEqualTo("SBI");
+        assertThat(account(wallet).path("type").asText()).isEqualTo("WALLET");
 
-        assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
-        JsonNode data = json(response).path("data");
-        assertThat(data.path("bankCode").isNull()).isTrue();
-        assertThat(data.path("customBank").asBoolean()).isFalse();
-        assertThat(data.path("colorKey").asText()).isNotBlank();
-        assertThat(data.path("colorLight").isNull()).isTrue();
-        assertThat(account(id).path("type").asText()).isEqualTo("WALLET");
+        // the edit form resends the stored type with everything else
+        assertThat(put("/api/accounts/" + bank, "{\"type\":\"BANK\",\"currentBalance\":0}", "Authorization", auth).statusCode())
+                .isEqualTo(200);
     }
 
     @Test
@@ -210,8 +211,6 @@ class AccountBankTest extends AuthIntegrationTestBase {
         String first = idOf(create("{\"bankCode\":\"CUB\"}"));
         idOf(create("{\"bankCode\":\"CUB\"}"));
 
-        assertThat(put("/api/accounts/" + first, "{\"type\":\"WALLET\",\"accountSuffix\":null}", "Authorization", auth)
-                .statusCode()).isEqualTo(409);
         assertThat(put("/api/accounts/" + first,
                 "{\"customBank\":true,\"bankCode\":\"LCOOP\",\"name\":\"City Union Bank\"}", "Authorization", auth)
                 .statusCode()).isEqualTo(409);

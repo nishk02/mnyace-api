@@ -155,16 +155,6 @@ class AccountSuffixTest extends AuthIntegrationTestBase {
         assertThat(account(other).path("accountSuffix").asText()).isEqualTo("9001");
     }
 
-    @Test
-    void aBankAccountWithDigits_cannotBecomeAWalletUntilTheyAreCleared() {
-        String id = idOf(create("BANK", ",\"accountSuffix\":\"1470\""));
-
-        assertThat(put("/api/accounts/" + id, "{\"type\":\"WALLET\"}", "Authorization", auth).statusCode())
-                .isEqualTo(400);
-        assertThat(put("/api/accounts/" + id, "{\"type\":\"WALLET\",\"accountSuffix\":null}", "Authorization", auth)
-                .statusCode()).isEqualTo(200);
-    }
-
     private HttpResponse<String> create(String type, String extra) {
         // a BANK account must carry digits, so give it some unless the test supplies its own
         String digits = "BANK".equals(type) && !extra.contains("accountSuffix")
