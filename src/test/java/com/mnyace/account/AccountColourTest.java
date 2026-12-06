@@ -43,6 +43,23 @@ class AccountColourTest extends AuthIntegrationTestBase {
     }
 
     @Test
+    void theCreateAndUpdateResponses_alreadyCarryTheBankColours() {
+        HttpResponse<String> response = create("{\"type\":\"BANK\",\"bankCode\":\"AXIS\"}");
+        String id = idOf(response);
+
+        assertThat(json(response).path("data").path("colorLight").asText()).isEqualTo(bank("AXIS").path("colorLight").asText());
+        assertThat(json(response).path("data").path("colorDark").asText()).isEqualTo(bank("AXIS").path("colorDark").asText());
+
+        HttpResponse<String> switched = put("/api/accounts/" + id, "{\"bankCode\":\"HDFC\"}", "Authorization", auth);
+        assertThat(json(switched).path("data").path("colorLight").asText()).isEqualTo(bank("HDFC").path("colorLight").asText());
+
+        HttpResponse<String> other = put("/api/accounts/" + id,
+                "{\"customBank\":true,\"bankCode\":\"LCOOP\",\"name\":\"Coop " + freshDigits() + "\"}",
+                "Authorization", auth);
+        assertThat(json(other).path("data").path("colorLight").isNull()).isTrue();
+    }
+
+    @Test
     void aListedBank_refusesAColourKey() {
         HttpResponse<String> response = create("{\"type\":\"BANK\",\"bankCode\":\"HDFC\",\"colorKey\":\"red\"}");
 

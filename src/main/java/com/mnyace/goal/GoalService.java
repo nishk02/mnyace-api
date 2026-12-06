@@ -70,6 +70,7 @@ public class GoalService {
                 .orElseThrow(() -> ApiException.notFound("User not found"));
 
         Account account = accountRepository.findByIdAndUserId(request.accountId(), userId)
+                .filter(Account::isActive)
                 .orElseThrow(() -> ApiException.notFound("Account not found"));
 
         requireNotOverdrawn(account);
@@ -120,6 +121,7 @@ public class GoalService {
 
         final Account account = (request.accountId() != null)
                 ? accountRepository.findByIdAndUserId(request.accountId(), userId)
+                .filter(Account::isActive)
                 .orElseThrow(() -> ApiException.notFound("Account not found"))
                 : null;
 

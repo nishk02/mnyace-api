@@ -85,6 +85,11 @@ public class Account {
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 
+    /** The name as a message should say it: two accounts at one bank share a name, so the digits go with it. */
+    public String label() {
+        return accountSuffix != null ? name + " (" + accountSuffix + ")" : name;
+    }
+
     /** A listed bank's colour on a white page, from the catalog so it follows it; null for any other account. */
     public String getColorLight() {
         return !customBank && bank != null ? bank.getColorLight() : null;

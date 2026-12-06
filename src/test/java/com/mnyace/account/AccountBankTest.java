@@ -187,6 +187,68 @@ class AccountBankTest extends AuthIntegrationTestBase {
     }
 
     @Test
+    void anAccountsType_isFixedAtCreation() {
+        String bank = idOf(create("{\"bankCode\":\"SBI\"}"));
+        String wallet = idOf(post("/api/accounts", "{\"name\":\"w-" + freshDigits() + "\",\"type\":\"WALLET\",\"currentBalance\":0}",
+                "Authorization", auth));
+
+        for (String body : List.of("{\"type\":\"WALLET\"}", "{\"type\":\"WALLET\",\"accountSuffix\":null,\"cardSuffixes\":[]}",
+                "{\"type\":\"CASH\"}")) {
+            assertThat(put("/api/accounts/" + bank, body, "Authorization", auth).statusCode()).as(body).isEqualTo(400);
+        }
+        assertThat(put("/api/accounts/" + wallet, "{\"type\":\"BANK\"}", "Authorization", auth).statusCode()).isEqualTo(400);
+        assertThat(account(bank).path("type").asText()).isEqualTo("BANK");
+        assertThat(account(bank).path("bankCode").asText()).isEqualTo("SBI");
+        assertThat(account(wallet).path("type").asText()).isEqualTo("WALLET");
+
+        // the edit form resends the stored type with everything else
+        assertThat(put("/api/accounts/" + bank, "{\"type\":\"BANK\",\"currentBalance\":0}", "Authorization", auth).statusCode())
+                .isEqualTo(200);
+    }
+
+    @Test
+    void leavingAListedBank_withANameAnotherAccountHolds_isAConflict() {
+        String first = idOf(create("{\"bankCode\":\"CUB\"}"));
+        idOf(create("{\"bankCode\":\"CUB\"}"));
+
+        assertThat(put("/api/accounts/" + first,
+                "{\"customBank\":true,\"bankCode\":\"LCOOP\",\"name\":\"City Union Bank\"}", "Authorization", auth)
+                .statusCode()).isEqualTo(409);
+        assertThat(account(first).path("bankCode").asText()).isEqualTo("CUB");
+    }
+
+    @Test
+    void aDeletedAccount_takesNoMoreEditsTransactionsOrGoals() {
+        String id = idOf(create("{\"bankCode\":\"DCB\"}"));
+        String today = today();
+        HttpResponse<String> earlier = post("/api/transactions", income(id, today), "Authorization", auth);
+        assertThat(delete("/api/accounts/" + id, "Authorization", auth).statusCode()).isEqualTo(200);
+
+        assertThat(put("/api/accounts/" + id, "{\"accountSuffix\":\"" + freshDigits() + "\"}", "Authorization", auth)
+                .statusCode()).isEqualTo(404);
+        assertThat(post("/api/transactions", income(id, today), "Authorization", auth).statusCode()).isEqualTo(404);
+        assertThat(post("/api/goals", goal(id, "deleted-goal-" + freshDigits()), "Authorization", auth).statusCode())
+                .isEqualTo(404);
+        // history can still be removed
+        assertThat(delete("/api/transactions/" + json(earlier).path("data").path("id").asText(), "Authorization", auth)
+                .statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void aGoalLinkedAccount_cannotBeDeleted_andItsUpdateSaysItIsLinked() {
+        String id = idOf(create("{\"bankCode\":\"RBL\",\"currentBalance\":100}"));
+        HttpResponse<String> goal = post("/api/goals", goal(id, "linked-" + freshDigits()), "Authorization", auth);
+        assertThat(goal.statusCode()).as(goal.body()).isIn(200, 201);
+
+        HttpResponse<String> updated = put("/api/accounts/" + id, "{\"currentBalance\":100}", "Authorization", auth);
+        assertThat(json(updated).path("data").path("goalLinked").asBoolean()).isTrue();
+        assertThat(delete("/api/accounts/" + id, "Authorization", auth).statusCode()).isEqualTo(400);
+
+        delete("/api/goals/" + json(goal).path("data").path("id").asText(), "Authorization", auth);
+        assertThat(delete("/api/accounts/" + id, "Authorization", auth).statusCode()).isEqualTo(200);
+    }
+
+    @Test
     void anOlderAccountWithoutABank_keepsWorking() {
         String id = idOf(create(""));
 
@@ -246,6 +308,20 @@ class AccountBankTest extends AuthIntegrationTestBase {
             delete("/api/transactions/" + json(expense).path("data").path("id").asText(), "Authorization", auth);
         }
         delete("/api/goals/" + goalId, "Authorization", auth);
+    }
+
+    private static String today() {
+        return java.time.LocalDate.now(com.mnyace.shared.util.AppClock.ZONE).toString();
+    }
+
+    private static String income(String accountId, String date) {
+        return "{\"date\":\"" + date + "\",\"type\":\"INCOME\",\"categoryId\":\"cat-03\",\"accountId\":\"" + accountId
+                + "\",\"amount\":5}";
+    }
+
+    private static String goal(String accountId, String name) {
+        return "{\"name\":\"" + name + "\",\"targetAmount\":5000,\"accountId\":\"" + accountId + "\",\"startDate\":\""
+                + today() + "\",\"endDate\":\"" + java.time.LocalDate.parse(today()).plusYears(1) + "\"}";
     }
 
     private HttpResponse<String> create(String extra) {
