@@ -108,6 +108,35 @@ class AccountRestoreTest extends AuthIntegrationTestBase {
     }
 
     @Test
+    void addingAgainTheSameBankAndDigitsOfADeletedAccount_pointsToTheDeletedOne() {
+        String digits = freshDigits();
+        String id = bank("KVB", digits);
+        delete("/api/accounts/" + id, "Authorization", auth);
+
+        HttpResponse<String> again = post("/api/accounts",
+                "{\"type\":\"BANK\",\"bankCode\":\"KVB\",\"accountSuffix\":\"" + digits + "\",\"currentBalance\":0}",
+                "Authorization", auth);
+
+        assertThat(again.statusCode()).isEqualTo(409);
+        assertThat(json(again).path("error").path("code").asText()).isEqualTo("DELETED_ACCOUNT_EXISTS");
+        assertThat(json(again).path("error").path("details").path("accountId").asText()).isEqualTo(id);
+        assertThat(again.body()).doesNotContain(digits);
+        // nothing was created, and the deleted account restores as before
+        assertThat(post("/api/accounts/" + id + "/restore", "", "Authorization", auth).statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void theSameDigitsAtAnotherBank_areNotTheSameAccount() {
+        String digits = freshDigits();
+        String id = bank("KVB", digits);
+        delete("/api/accounts/" + id, "Authorization", auth);
+
+        String other = bank("DCB", digits);
+
+        assertThat(other).isNotBlank();
+    }
+
+    @Test
     void aNameTakenInTheMeantime_blocksTheRestore_andALaterRenameClearsIt() {
         String name = "wallet-" + freshDigits();
         String id = wallet(name);

@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -65,6 +66,7 @@ public class AccountService {
         }
         List<String> cardSuffixes = request.cardSuffixes() != null ? request.cardSuffixes() : List.of();
         AccountSuffixes.validate(request.type(), request.accountSuffix(), cardSuffixes, otherActiveAccounts(userId, null));
+        rejectWhenADeletedAccountIsTheSame(userId, bank, request.accountSuffix());
 
         Account account = new Account();
 
@@ -89,6 +91,25 @@ public class AccountService {
         }
 
         return AccountResponse.from(savedAccount, false, false);
+    }
+
+    /**
+     * Digits of a deleted account are free to reuse, but the same bank with the same digits is almost certainly the
+     * same account re-added; point the app at the deleted one so the user can restore it, history and all.
+     */
+    private void rejectWhenADeletedAccountIsTheSame(String userId, AccountBankResolver.Resolved bank, String suffix) {
+        if (suffix == null || bank.bankCode() == null) {
+            return;
+        }
+        accountRepository.findByUserIdAndActiveFalse(userId).stream()
+                .filter(a -> bank.bankCode().equals(a.getBankCode()) && a.getAccountSuffix() != null
+                        && (suffix.endsWith(a.getAccountSuffix()) || a.getAccountSuffix().endsWith(suffix)))
+                .findFirst()
+                .ifPresent(a -> {
+                    throw ApiException.conflict("DELETED_ACCOUNT_EXISTS",
+                            "A deleted account at this bank has these digits; restore it instead of adding it again",
+                            Map.of("accountId", a.getId()));
+                });
     }
 
     /** Gives a new user their one Cash account, opening at zero. */
