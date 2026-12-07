@@ -88,7 +88,7 @@ public class AccountService {
             transactionService.createOpeningBalanceSettlement(savedAccount, user);
         }
 
-        return AccountResponse.from(savedAccount, false);
+        return AccountResponse.from(savedAccount, false, false);
     }
 
     /** Gives a new user their one Cash account, opening at zero. */
@@ -106,7 +106,7 @@ public class AccountService {
         Account account = accountRepository.findByIdAndUserId(accountId, userId)
                 .orElseThrow(() -> ApiException.notFound("Account not found"));
         boolean goalLinked = goalRepository.existsByAccountIdAndActiveTrueAndStatusNot(accountId, "COMPLETED");
-        return AccountResponse.from(account, goalLinked);
+        return AccountResponse.from(account, goalLinked, transactionRepository.hasUserEntriesOn(accountId));
     }
 
     @Transactional
@@ -247,7 +247,7 @@ public class AccountService {
         }
 
         boolean goalLinked = goalRepository.existsByAccountIdAndActiveTrueAndStatusNot(accountId, "COMPLETED");
-        return new AccountResult(AccountResponse.from(savedAccount, goalLinked), info);
+        return new AccountResult(AccountResponse.from(savedAccount, goalLinked, transactionRepository.hasUserEntriesOn(accountId)), info);
     }
 
     @Transactional
@@ -318,7 +318,7 @@ public class AccountService {
 
         account.setActive(true);
         accountRepository.save(account);
-        return AccountResponse.from(account, false);
+        return AccountResponse.from(account, false, transactionRepository.hasUserEntriesOn(accountId));
     }
 
     /** Omitted leaves the stored value, an explicit null clears it, text replaces it. */
@@ -349,8 +349,10 @@ public class AccountService {
                 .map(g -> g.getAccount().getId())
                 .collect(Collectors.toSet());
 
+        Set<String> withEntries = transactionRepository.accountIdsWithUserEntries(userId);
+
         return accounts.stream()
-                .map(a -> AccountResponse.from(a, goalLinkedAccountIds.contains(a.getId())))
+                .map(a -> AccountResponse.from(a, goalLinkedAccountIds.contains(a.getId()), withEntries.contains(a.getId())))
                 .toList();
     }
 

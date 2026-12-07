@@ -61,8 +61,10 @@ public class DashboardService {
         // Accounts
         List<Account> accounts = accountRepository.findByUserIdAndActiveTrue(userId);
 
+        Set<String> accountIdsWithEntries = transactionRepository.accountIdsWithUserEntries(userId);
         List<AccountResponse> accountResponses = accounts.stream()
-                .map(a -> AccountResponse.from(a, goalLinkedAccountIds.contains(a.getId())))
+                .map(a -> AccountResponse.from(a, goalLinkedAccountIds.contains(a.getId()),
+                        accountIdsWithEntries.contains(a.getId())))
                 .toList();
 
         BigDecimal totalBalance = accounts.stream()
