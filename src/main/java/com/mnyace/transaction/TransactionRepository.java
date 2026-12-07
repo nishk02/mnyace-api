@@ -27,6 +27,21 @@ public interface TransactionRepository extends JpaRepository<Transaction, String
 
     Optional<Transaction> findByIdAndUserId(String id, String userId);
 
+    /**
+     * True when the user has entered a transaction on the account, as source or transfer destination. The
+     * system's own SETTLEMENT rows (opening balance, balance edits) are not the user's history.
+     */
+    @Query("SELECT COUNT(t) > 0 FROM Transaction t WHERE t.type <> com.mnyace.transaction.TransactionType.SETTLEMENT "
+            + "AND (t.account.id = :accountId OR t.toAccount.id = :accountId)")
+    boolean hasUserEntriesOn(@Param("accountId") String accountId);
+
+    /** The user's accounts that have user-entered transactions (same rule as {@link #hasUserEntriesOn}). */
+    @Query("SELECT DISTINCT t.account.id FROM Transaction t WHERE t.user.id = :userId "
+            + "AND t.type <> com.mnyace.transaction.TransactionType.SETTLEMENT "
+            + "UNION SELECT DISTINCT t.toAccount.id FROM Transaction t WHERE t.user.id = :userId "
+            + "AND t.toAccount IS NOT NULL AND t.type <> com.mnyace.transaction.TransactionType.SETTLEMENT")
+    java.util.Set<String> accountIdsWithUserEntries(@Param("userId") String userId);
+
     Optional<Transaction> findByUserIdAndImportRef(String userId, String importRef);
     /** Account deletion: one statement, not one per row. Native, so it needs no entity loading. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)

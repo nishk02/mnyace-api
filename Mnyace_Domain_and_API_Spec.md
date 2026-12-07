@@ -229,6 +229,7 @@ Derived from: Add Account screen (page 38), Accounts list (page 39), Excel Accou
 | `isActive` | Boolean | Soft delete flag |
 | `createdAt` | LocalDateTime | The setup date BR-13 compares against. Returned on every account response as an ISO-8601 instant (e.g. `2026-11-22T10:15:00.123Z`); never client-set and never changed by an edit. The app uses it as the earliest date a bank message may be imported for the account, since `currentBalance` is a snapshot taken at setup |
 | `goalLinked` | Boolean | Response-only, not a stored column — `true` when the account backs at least one active, non-completed goal (same rule as BR-12's protected-account check). Drives the piggy-bank icon on the Accounts screen. |
+| `hasTransactions` | Boolean | Response-only, not a stored column. `true` when the user has entered a transaction on the account, as source or transfer destination; the system's own `SETTLEMENT` rows do not count. While `true` the account's bank cannot be changed (BR-35), so the app can disable the bank picker. |
 
 **Key design decision:** `currentBalance` is kept in sync in real-time as transactions are posted. It is never recomputed from history. This makes balance reads instant regardless of how many transactions exist.
 
@@ -1387,15 +1388,15 @@ Useful for filtering account dropdowns in various UI contexts (e.g. show only BA
 {
   "data": {
     "accounts": [
-      { "id": "uuid", "name": "Cash", "type": "CASH", "currentBalance": 1250.00, "colorKey": "green", "colorLight": null, "colorDark": null, "bankCode": null, "customBank": false, "accountSuffix": null, "cardSuffixes": [], "goalLinked": false, "createdAt": "2026-11-01T04:30:00.000Z" },
-      { "id": "uuid", "name": "Bank of India", "type": "BANK", "currentBalance": 3457.55, "colorKey": null, "colorLight": "#4B6CB7", "colorDark": "#5F7CBF", "bankCode": "BOI", "customBank": false, "accountSuffix": "3388", "cardSuffixes": ["8155"], "goalLinked": true, "createdAt": "2026-11-02T09:12:41.500Z" }
+      { "id": "uuid", "name": "Cash", "type": "CASH", "currentBalance": 1250.00, "colorKey": "green", "colorLight": null, "colorDark": null, "bankCode": null, "customBank": false, "accountSuffix": null, "cardSuffixes": [], "goalLinked": false, "hasTransactions": true, "createdAt": "2026-11-01T04:30:00.000Z" },
+      { "id": "uuid", "name": "Bank of India", "type": "BANK", "currentBalance": 3457.55, "colorKey": null, "colorLight": "#4B6CB7", "colorDark": "#5F7CBF", "bankCode": "BOI", "customBank": false, "accountSuffix": "3388", "cardSuffixes": ["8155"], "goalLinked": true, "hasTransactions": true, "createdAt": "2026-11-02T09:12:41.500Z" }
     ],
     "totalBalance": 38457.55
   }
 }
 ```
 
-`goalLinked` is resolved per request, not stored — for the list endpoint, every active goal for the user is fetched once and checked by account ID in memory, rather than one existence query per account, to avoid an N+1 as the account list grows.
+`hasTransactions` is resolved the same way, in one query per request. `goalLinked` is resolved per request, not stored — for the list endpoint, every active goal for the user is fetched once and checked by account ID in memory, rather than one existence query per account, to avoid an N+1 as the account list grows.
 
 **Deleted accounts.** `GET /accounts?deleted=true` returns the user's deleted accounts in the same shape (it combines with `?type=`); its `totalBalance` is not meaningful. The normal list never includes them.
 
@@ -2496,7 +2497,7 @@ So `Swiggy `, `SWIGGY 1234` and `swiggy*` all become `SWIGGY`, and `AMZN*Mktp 12
 
 **Only `BANK`.** `WALLET` and `CASH` return `400` for a `bankCode`, or for `customBank: true`; a `null` or `false` counts as unchanged, since the edit form resends every field. An account that moves from a listed bank to an "other" bank gets `409` if another account holds the name it is given.
 
-**Editing.** On `PUT`, omitting `bankCode` leaves the bank and the name alone. A different `bankCode` switches the bank: another listed bank renames the account to its catalog name; moving between a listed and an "other" bank follows the two cases above (`customBank: true` and a `name` to go to "other", a listed `bankCode` alone to go back). Sending `customBank` without a `bankCode` that agrees with the stored value is `400`. Everything is checked before any field is changed, so a refused edit changes nothing.
+**Editing.** On `PUT`, omitting `bankCode` leaves the bank and the name alone. A different `bankCode` switches the bank: another listed bank renames the account to its catalog name; moving between a listed and an "other" bank follows the two cases above (`customBank: true` and a `name` to go to "other", a listed `bankCode` alone to go back). Sending `customBank` without a `bankCode` that agrees with the stored value is `400`. Once the user has entered any transaction on the account, as source or as transfer destination, its bank is fixed (the system's own `SETTLEMENT` rows, such as the opening balance, do not count): a `PUT` that changes `bankCode` or `customBank` is `400 VALIDATION_ERROR` (`This account already has transactions, so its bank can't be changed; add a new account instead.`). Resending the current bank is fine, and so are `name` on a custom bank and `colorKey`. Goal allocations do not count. Everything is checked before any field is changed, so a refused edit changes nothing.
 
 **`createdAt`.** Every account response carries `createdAt` as an ISO-8601 instant, the setup date BR-13 compares against, so the app can import a bank message for the account only if it is newer. It is never client-set, is ignored on `PUT`, and does not change when the account is edited.
 

@@ -187,6 +187,53 @@ class AccountBankTest extends AuthIntegrationTestBase {
     }
 
     @Test
+    void onceAnAccountHasTransactions_itsBankIsFixed() {
+        String id = idOf(create("{\"bankCode\":\"SBI\",\"currentBalance\":100}"));
+        String other = idOf(create("{\"bankCode\":\"HDFC\",\"currentBalance\":100}"));
+        String lone = idOf(create("{\"bankCode\":\"SBI\"}"));
+
+        HttpResponse<String> tx = post("/api/transactions", income(id, today()), "Authorization", auth);
+        assertThat(tx.statusCode()).as(tx.body()).isEqualTo(200);
+        String txId = json(tx).path("data").path("id").asText();
+
+        assertThat(account(id).path("hasTransactions").asBoolean()).isTrue();
+        assertThat(account(lone).path("hasTransactions").asBoolean()).isFalse();
+        assertThat(listed(id).path("hasTransactions").asBoolean()).isTrue();
+        assertThat(listed(lone).path("hasTransactions").asBoolean()).isFalse();
+        assertThat(account(other).path("hasTransactions").asBoolean()).isFalse();
+        HttpResponse<String> refused = put("/api/accounts/" + id, "{\"bankCode\":\"ICICI\"}", "Authorization", auth);
+        assertThat(refused.statusCode()).as(refused.body()).isEqualTo(400);
+        assertThat(refused.body()).contains("already has transactions");
+        assertThat(put("/api/accounts/" + id, "{\"customBank\":true,\"bankCode\":\"LCOOP\",\"name\":\"" + coop
+                + "\"}", "Authorization", auth).statusCode()).isEqualTo(400);
+        assertThat(account(id).path("bankCode").asText()).isEqualTo("SBI");
+
+        // the same bank resent, and other fields, still go through
+        assertThat(put("/api/accounts/" + id, "{\"bankCode\":\"SBI\",\"customBank\":false}", "Authorization", auth)
+                .statusCode()).isEqualTo(200);
+        assertThat(put("/api/accounts/" + id, "{\"accountSuffix\":\"" + freshDigits() + "\"}", "Authorization", auth)
+                .statusCode()).isEqualTo(200);
+
+        // a transfer destination is locked too; an account without entries is not
+        HttpResponse<String> transfer = post("/api/transactions", "{\"date\":\"" + today()
+                + "\",\"type\":\"TRANSFER\",\"categoryId\":\"cat-03\",\"accountId\":\"" + id + "\",\"toAccountId\":\"" + other
+                + "\",\"amount\":5}", "Authorization", auth);
+        assertThat(transfer.statusCode()).as(transfer.body()).isEqualTo(200);
+        assertThat(account(other).path("hasTransactions").asBoolean()).isTrue();
+        assertThat(put("/api/accounts/" + other, "{\"bankCode\":\"ICICI\"}", "Authorization", auth).statusCode())
+                .isEqualTo(400);
+        assertThat(put("/api/accounts/" + lone, "{\"bankCode\":\"ICICI\"}", "Authorization", auth).statusCode())
+                .isEqualTo(200);
+
+        HttpResponse<String> d1 = delete("/api/transactions/" + json(transfer).path("data").path("id").asText(),
+                "Authorization", auth);
+        HttpResponse<String> d2 = delete("/api/transactions/" + txId, "Authorization", auth);
+        HttpResponse<String> free = put("/api/accounts/" + id, "{\"bankCode\":\"ICICI\"}", "Authorization", auth);
+        assertThat(free.statusCode()).as(d1.body() + d2.body() + free.body()).isEqualTo(200);
+        assertThat(account(id).path("hasTransactions").asBoolean()).isFalse();
+    }
+
+    @Test
     void anAccountsType_isFixedAtCreation() {
         String bank = idOf(create("{\"bankCode\":\"SBI\"}"));
         String wallet = idOf(post("/api/accounts", "{\"name\":\"w-" + freshDigits() + "\",\"type\":\"WALLET\",\"currentBalance\":0}",

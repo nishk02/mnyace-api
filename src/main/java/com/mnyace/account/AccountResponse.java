@@ -22,9 +22,10 @@ public record AccountResponse(
         List<String> cardSuffixes,
         int displayOrder,
         boolean goalLinked,
+        boolean hasTransactions,
         Instant createdAt
 ) {
-    public static AccountResponse from(Account account, boolean goalLinked) {
+    public static AccountResponse from(Account account, boolean goalLinked, boolean hasTransactions) {
         return new AccountResponse(
                 account.getId(),
                 account.getName(),
@@ -40,6 +41,7 @@ public record AccountResponse(
                 account.getCardSuffixes(),
                 account.getDisplayOrder(),
                 goalLinked,
+                hasTransactions,
                 // stored as the server's local time, the same value BR-13 takes its setup date from; SQLite keeps
                 // milliseconds, so the create response is cut to match what every later read returns
                 account.getCreatedAt().atZone(ZoneId.systemDefault()).toInstant().truncatedTo(ChronoUnit.MILLIS)
