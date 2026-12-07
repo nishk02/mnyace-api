@@ -24,6 +24,7 @@ public class AccountService {
     private final UserRepository userRepository;
     private final TransactionService transactionService;
     private final GoalRepository goalRepository;
+    private final TransactionRepository transactionRepository;
     private final GoalAllocationService goalAllocationService;
     private final AccountBankResolver bankResolver;
 
@@ -126,6 +127,14 @@ public class AccountService {
         String newType = account.getType();
         AccountBankResolver.Resolved bank = bankResolver.resolve(
                 newType, request.bankCode(), request.customBank(), request.name(), account);
+        // the bank is part of what past entries mean, so it is fixed once the account has any
+        boolean bankChanged = !java.util.Objects.equals(bank.bankCode(), account.getBankCode())
+                || bank.customBank() != account.isCustomBank();
+        if (bankChanged && transactionRepository.hasUserEntriesOn(accountId)) {
+            throw ApiException.badRequest("VALIDATION_ERROR",
+                    "This account already has transactions, so its bank can't be changed; add a new account instead.",
+                    null);
+        }
         // a listed bank keeps the catalog's name; any other account may rename itself
         String newName = bank.listed() ? bank.name() : (bank.name() != null ? bank.name() : request.name());
 
